@@ -11,6 +11,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.web.ErrorResponseException;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -44,6 +45,13 @@ class ApiExceptionHandlerTest {
     }
 
     @Test
+    void concurrentModificationReturnsConflict() {
+        assertThat(mvc.get().uri("/test/concurrent"))
+                .hasStatus(HttpStatus.CONFLICT)
+                .hasContentType(MediaType.APPLICATION_PROBLEM_JSON);
+    }
+
+    @Test
     void invalidRequestBodyReturnsBadRequest() {
         assertThat(mvc.post().uri("/test/validated").contentType(MediaType.APPLICATION_JSON).content("{\"name\": \"\"}"))
                 .hasStatus(HttpStatus.BAD_REQUEST)
@@ -70,6 +78,11 @@ class ApiExceptionHandlerTest {
         @GetMapping("/test/conflict")
         void conflict() {
             throw new ErrorResponseException(HttpStatus.CONFLICT);
+        }
+
+        @GetMapping("/test/concurrent")
+        void concurrent() {
+            throw new ObjectOptimisticLockingFailureException(Object.class, 1L);
         }
 
         @PostMapping("/test/validated")
