@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.jayway.jsonpath.JsonPath;
 import dev.boujemaaoui.chess.gameservice.TestcontainersConfiguration;
+import dev.boujemaaoui.chess.gameservice.game.GameRepository;
 import dev.boujemaaoui.chess.gameservice.player.Player;
 import dev.boujemaaoui.chess.gameservice.player.PlayerRepository;
 import dev.boujemaaoui.chess.gameservice.player.Role;
@@ -32,6 +33,9 @@ class AuthenticationIntegrationTest {
     private MockMvcTester mvc;
 
     @Autowired
+    private GameRepository gameRepository;
+
+    @Autowired
     private PlayerRepository playerRepository;
 
     @Autowired
@@ -39,6 +43,7 @@ class AuthenticationIntegrationTest {
 
     @BeforeEach
     void cleanDatabase() {
+        gameRepository.deleteAll();
         playerRepository.deleteAll();
     }
 
