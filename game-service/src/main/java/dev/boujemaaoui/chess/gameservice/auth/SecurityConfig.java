@@ -39,7 +39,9 @@ public class SecurityConfig {
 
     @Bean
     SecurityFilterChain securityFilterChain(
-            HttpSecurity http, @Qualifier("handlerExceptionResolver") HandlerExceptionResolver exceptionResolver) {
+            HttpSecurity http,
+            JwtAuthenticationConverter jwtAuthenticationConverter,
+            @Qualifier("handlerExceptionResolver") HandlerExceptionResolver exceptionResolver) {
         // Les erreurs de sécurité passent par ApiExceptionHandler, pour être au format ProblemDetail elles aussi.
         AuthenticationEntryPoint unauthorized = (request, response, exception) -> {
             response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
@@ -55,10 +57,12 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/auth/register", "/api/auth/login").permitAll()
                         .requestMatchers("/actuator/health/**", "/actuator/info").permitAll()
                         .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
+                        // Le jeton est vérifié dans la trame STOMP CONNECT, pas dans la requête HTTP d'ouverture.
+                        .requestMatchers("/ws").permitAll()
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         .anyRequest().authenticated())
                 .oauth2ResourceServer(resourceServer -> resourceServer
-                        .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter()))
+                        .jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthenticationConverter))
                         .authenticationEntryPoint(unauthorized)
                         .accessDeniedHandler(forbidden))
                 .exceptionHandling(exceptions -> exceptions
@@ -83,7 +87,8 @@ public class SecurityConfig {
     }
 
     /** Le rôle du jeton devient l'autorité {@code ROLE_PLAYER} ou {@code ROLE_ADMIN}. */
-    private static JwtAuthenticationConverter jwtAuthenticationConverter() {
+    @Bean
+    JwtAuthenticationConverter jwtAuthenticationConverter() {
         JwtGrantedAuthoritiesConverter authorities = new JwtGrantedAuthoritiesConverter();
         authorities.setAuthoritiesClaimName(TokenService.ROLES_CLAIM);
         authorities.setAuthorityPrefix("ROLE_");

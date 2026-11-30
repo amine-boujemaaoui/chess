@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import dev.boujemaaoui.chess.engine.Color;
@@ -15,6 +17,7 @@ import java.time.Instant;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.test.util.ReflectionTestUtils;
 
 class GameServiceTest {
@@ -23,7 +26,8 @@ class GameServiceTest {
 
     private final GameRepository gameRepository = mock(GameRepository.class);
     private final PlayerRepository playerRepository = mock(PlayerRepository.class);
-    private final GameService gameService = new GameService(gameRepository, playerRepository);
+    private final ApplicationEventPublisher eventPublisher = mock(ApplicationEventPublisher.class);
+    private final GameService gameService = new GameService(gameRepository, playerRepository, eventPublisher);
 
     private final Player alice = player(1, "alice");
     private final Player bob = player(2, "bob");
@@ -136,6 +140,86 @@ class GameServiceTest {
         assertThat(game.moves()).extracting(GameResponse.MoveResponse::san).containsExactly("f3", "e5", "g4", "Qh4#");
         assertThatExceptionOfType(GameConflictException.class)
                 .isThrownBy(() -> gameService.playMove(GAME_ID, alice.getId(), "e1f2"));
+    }
+
+    @Test
+    void publishesEveryChangeToBroadcastIt() {
+        stubGame(gameInProgress());
+
+        GameResponse game = gameService.playMove(GAME_ID, alice.getId(), "e2e4");
+
+        verify(eventPublisher).publishEvent(new GameUpdatedEvent(game));
+    }
+
+    @Test
+    void rejectedMoveIsNotPublished() {
+        stubGame(gameInProgress());
+
+        assertThatExceptionOfType(IllegalMoveRejectedException.class)
+                .isThrownBy(() -> gameService.playMove(GAME_ID, alice.getId(), "e2e5"));
+        verify(eventPublisher, never()).publishEvent(any());
+    }
+
+    @Test
+    void resigningGivesTheWinToTheOpponent() {
+        stubGame(gameInProgress());
+
+        GameResponse game = gameService.resign(GAME_ID, alice.getId());
+
+        assertThat(game.state()).isEqualTo(GameState.FINISHED);
+        assertThat(game.result()).isEqualTo(GameResult.BLACK_WINS);
+        assertThat(game.termination()).isEqualTo(Termination.RESIGNATION);
+    }
+
+    @Test
+    void acceptedDrawOfferEndsTheGame() {
+        stubGame(gameInProgress());
+
+        assertThat(gameService.offerDraw(GAME_ID, alice.getId()).drawOfferedBy()).isEqualTo(Color.WHITE);
+        GameResponse game = gameService.acceptDraw(GAME_ID, bob.getId());
+
+        assertThat(game.result()).isEqualTo(GameResult.DRAW);
+        assertThat(game.termination()).isEqualTo(Termination.DRAW_AGREEMENT);
+        assertThat(game.drawOfferedBy()).isNull();
+    }
+
+    @Test
+    void offeringADrawAlreadyOfferedByTheOpponentAgreesToIt() {
+        stubGame(gameInProgress());
+        gameService.offerDraw(GAME_ID, alice.getId());
+
+        assertThat(gameService.offerDraw(GAME_ID, bob.getId()).termination()).isEqualTo(Termination.DRAW_AGREEMENT);
+    }
+
+    @Test
+    void declinedDrawOfferIsWithdrawn() {
+        stubGame(gameInProgress());
+        gameService.offerDraw(GAME_ID, alice.getId());
+
+        GameResponse game = gameService.declineDraw(GAME_ID, bob.getId());
+
+        assertThat(game.state()).isEqualTo(GameState.IN_PROGRESS);
+        assertThat(game.drawOfferedBy()).isNull();
+    }
+
+    @Test
+    void cannotAcceptOwnDrawOfferOrOfferTwice() {
+        stubGame(gameInProgress());
+        gameService.offerDraw(GAME_ID, alice.getId());
+
+        assertThatExceptionOfType(GameConflictException.class).isThrownBy(() -> gameService.acceptDraw(GAME_ID, alice.getId()));
+        assertThatExceptionOfType(GameConflictException.class).isThrownBy(() -> gameService.offerDraw(GAME_ID, alice.getId()));
+    }
+
+    @Test
+    void aMoveWithdrawsThePendingDrawOffer() {
+        stubGame(gameInProgress());
+        gameService.offerDraw(GAME_ID, bob.getId());
+
+        GameResponse game = gameService.playMove(GAME_ID, alice.getId(), "e2e4");
+
+        assertThat(game.drawOfferedBy()).isNull();
+        assertThatExceptionOfType(GameConflictException.class).isThrownBy(() -> gameService.acceptDraw(GAME_ID, alice.getId()));
     }
 
     private Game gameInProgress() {
