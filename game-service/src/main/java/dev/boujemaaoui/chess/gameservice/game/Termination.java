@@ -8,7 +8,9 @@ public enum Termination {
     STALEMATE,
     INSUFFICIENT_MATERIAL,
     FIFTY_MOVE_RULE,
-    THREEFOLD_REPETITION;
+    THREEFOLD_REPETITION,
+    RESIGNATION,
+    DRAW_AGREEMENT;
 
     /** Fin de partie prévue par les règles, détectée par le moteur. */
     public static Termination from(GameStatus status) {

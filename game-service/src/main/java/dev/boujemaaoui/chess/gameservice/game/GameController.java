@@ -55,6 +55,26 @@ public class GameController {
         return gameService.playMove(gameId, playerId(jwt), request.uci());
     }
 
+    @PostMapping("/api/games/{gameId}/resign")
+    public GameResponse resign(@AuthenticationPrincipal Jwt jwt, @PathVariable long gameId) {
+        return gameService.resign(gameId, playerId(jwt));
+    }
+
+    @PostMapping("/api/games/{gameId}/draw/offer")
+    public GameResponse offerDraw(@AuthenticationPrincipal Jwt jwt, @PathVariable long gameId) {
+        return gameService.offerDraw(gameId, playerId(jwt));
+    }
+
+    @PostMapping("/api/games/{gameId}/draw/accept")
+    public GameResponse acceptDraw(@AuthenticationPrincipal Jwt jwt, @PathVariable long gameId) {
+        return gameService.acceptDraw(gameId, playerId(jwt));
+    }
+
+    @PostMapping("/api/games/{gameId}/draw/decline")
+    public GameResponse declineDraw(@AuthenticationPrincipal Jwt jwt, @PathVariable long gameId) {
+        return gameService.declineDraw(gameId, playerId(jwt));
+    }
+
     @GetMapping("/api/players/{playerId}/games")
     public PageResponse<GameSummary> history(
             @PathVariable long playerId,

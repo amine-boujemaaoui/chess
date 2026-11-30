@@ -60,6 +60,10 @@ public class Game {
     @Column(nullable = false, length = 100)
     private String fen;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "draw_offered_by", length = 5)
+    private Color drawOfferedBy;
+
     @ElementCollection
     @CollectionTable(name = "game_move", joinColumns = @JoinColumn(name = "game_id"))
     @OrderColumn(name = "move_index")
@@ -104,9 +108,19 @@ public class Game {
         startedAt = now;
     }
 
+    /** Un coup fait tomber la proposition de nulle en cours. */
     void recordMove(GameMove move, String newFen) {
         moves.add(move);
         fen = newFen;
+        drawOfferedBy = null;
+    }
+
+    void offerDraw(Color by) {
+        drawOfferedBy = by;
+    }
+
+    void declineDraw() {
+        drawOfferedBy = null;
     }
 
     void finish(GameResult result, Termination termination, Instant now) {
@@ -114,6 +128,7 @@ public class Game {
         this.termination = termination;
         state = GameState.FINISHED;
         finishedAt = now;
+        drawOfferedBy = null;
     }
 
     /** Joueur qui a lancé le défi, seul présent tant que personne ne l'a rejoint. */
@@ -123,6 +138,11 @@ public class Game {
 
     boolean isParticipant(long playerId) {
         return isPlayer(white, playerId) || isPlayer(black, playerId);
+    }
+
+    /** Couleur jouée par un participant de la partie. */
+    Color colorOf(long playerId) {
+        return isPlayer(white, playerId) ? Color.WHITE : Color.BLACK;
     }
 
     /** Joueur qui doit jouer la couleur donnée. */
@@ -160,6 +180,10 @@ public class Game {
 
     public String getFen() {
         return fen;
+    }
+
+    public Color getDrawOfferedBy() {
+        return drawOfferedBy;
     }
 
     public List<GameMove> getMoves() {
