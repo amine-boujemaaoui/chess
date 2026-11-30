@@ -69,6 +69,10 @@ Dans Swagger UI, le bouton « Authorize » permet de coller un jeton pour essaye
 | `POST /api/games/{id}/join` | accepte un défi : la partie commence |
 | `GET /api/games/{id}` | état de la partie : joueurs, position FEN, trait, coups en UCI et SAN, résultat |
 | `POST /api/games/{id}/moves` | joue un coup : `{"uci": "e2e4"}` |
+| `POST /api/games/{id}/resign` | abandonne : l'adversaire gagne |
+| `POST /api/games/{id}/draw/offer` | propose la nulle ; si l'adversaire l'avait déjà proposée, la nulle est conclue |
+| `POST /api/games/{id}/draw/accept` | accepte la nulle proposée par l'adversaire |
+| `POST /api/games/{id}/draw/decline` | refuse la nulle proposée par l'adversaire |
 | `GET /api/players/{id}/games` | historique d'un joueur, de la partie la plus récente à la plus ancienne |
 
 Toutes ces routes exigent un jeton. Les listes sont paginées (`?page=0&size=20`, 100 au plus par page).
@@ -82,6 +86,21 @@ Le serveur fait foi : chaque coup est validé par le moteur avant d'être enregi
 | partie ou joueur introuvable | 404 |
 | pas son tour, partie pas commencée ou terminée, défi déjà accepté, modification simultanée | 409 |
 | coup illégal dans la position | 422 |
+
+## Temps réel
+
+Les parties se jouent aussi en WebSocket, avec le protocole STOMP, sur `ws://localhost:8080/ws`. Le jeton JWT est envoyé dans l'en-tête `Authorization: Bearer <jeton>` de la trame `CONNECT` ; sans jeton valide, la connexion est refusée.
+
+| Destination | Sens | Rôle |
+|---|---|---|
+| `/topic/games/{id}` | abonnement | état complet de la partie, diffusé à chaque changement, y compris ceux faits en REST |
+| `/app/games/{id}` | abonnement | état actuel, envoyé une fois : un joueur qui se reconnecte reprend la partie |
+| `/user/queue/errors` | abonnement | erreurs au format `ProblemDetail`, envoyées au seul joueur concerné |
+| `/app/games/{id}/moves` | envoi | joue un coup : `{"uci": "e2e4"}` |
+| `/app/games/{id}/resign` | envoi | abandonne |
+| `/app/games/{id}/draw/offer`, `/accept`, `/decline` | envoi | propose, accepte ou refuse la nulle |
+
+Les règles sont les mêmes qu'en REST, car les deux passent par le même service. Un changement n'est diffusé qu'après son enregistrement en base. Une proposition de nulle tombe dès qu'un coup est joué. Un client ne peut publier que sur `/app/...`, jamais directement sur une partie.
 
 ## Licence
 
