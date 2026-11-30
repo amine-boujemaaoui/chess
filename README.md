@@ -60,6 +60,29 @@ Les routes protégées attendent l'en-tête `Authorization: Bearer <jeton>`. Le 
 
 Dans Swagger UI, le bouton « Authorize » permet de coller un jeton pour essayer les routes protégées.
 
+## Parties
+
+| Route | Rôle |
+|---|---|
+| `POST /api/games` | lance un défi ; corps facultatif `{"color": "WHITE"}`, `BLACK` ou `RANDOM` (par défaut) |
+| `GET /api/games/open` | défis en attente d'un adversaire, du plus ancien au plus récent |
+| `POST /api/games/{id}/join` | accepte un défi : la partie commence |
+| `GET /api/games/{id}` | état de la partie : joueurs, position FEN, trait, coups en UCI et SAN, résultat |
+| `POST /api/games/{id}/moves` | joue un coup : `{"uci": "e2e4"}` |
+| `GET /api/players/{id}/games` | historique d'un joueur, de la partie la plus récente à la plus ancienne |
+
+Toutes ces routes exigent un jeton. Les listes sont paginées (`?page=0&size=20`, 100 au plus par page).
+
+Le serveur fait foi : chaque coup est validé par le moteur avant d'être enregistré. Le serveur rejoue la partie depuis ses coups enregistrés, vérifie que c'est bien le tour du joueur, puis détecte la fin de partie. Une partie est protégée par un verrou optimiste : si deux requêtes la modifient en même temps, la seconde reçoit un `409 Conflict`.
+
+| Erreur | Statut |
+|---|---|
+| coup mal écrit | 400 |
+| joueur extérieur à la partie | 403 |
+| partie ou joueur introuvable | 404 |
+| pas son tour, partie pas commencée ou terminée, défi déjà accepté, modification simultanée | 409 |
+| coup illégal dans la position | 422 |
+
 ## Licence
 
 [MIT](LICENSE)
