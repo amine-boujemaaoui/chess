@@ -117,6 +117,22 @@ class GameIntegrationTest {
     }
 
     @Test
+    void serverDetectsTheLossOnTimeOfAnAbsentPlayer() throws InterruptedException {
+        long gameId = expiredGame();
+
+        // Aucune requête sur la partie : seule la surveillance des pendules peut la terminer.
+        GameState state = GameState.IN_PROGRESS;
+        for (int attempt = 0; attempt < 50 && state != GameState.FINISHED; attempt++) {
+            Thread.sleep(100);
+            state = gameRepository.findById(gameId).orElseThrow().getState();
+        }
+
+        assertThat(state).isEqualTo(GameState.FINISHED);
+        assertThat(get(alice, "/api/games/" + gameId))
+                .bodyJson().extractingPath("$.result").isEqualTo("BLACK_WINS");
+    }
+
+    @Test
     void unknownGameAndPlayerReturnNotFound() {
         assertThat(get(alice, "/api/games/999999")).hasStatus(HttpStatus.NOT_FOUND).hasContentType(MediaType.APPLICATION_PROBLEM_JSON);
         assertThat(get(alice, "/api/players/999999/games")).hasStatus(HttpStatus.NOT_FOUND);
