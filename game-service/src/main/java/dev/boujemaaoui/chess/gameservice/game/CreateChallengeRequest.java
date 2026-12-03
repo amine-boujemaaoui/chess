@@ -1,5 +1,10 @@
 package dev.boujemaaoui.chess.gameservice.game;
 
-/** @param color couleur du créateur ; au hasard si absente */
-public record CreateChallengeRequest(ColorChoice color) {
+import jakarta.validation.constraints.NotNull;
+
+/**
+ * @param color couleur du créateur ; au hasard si absente
+ * @param timeControl cadence de la partie, par exemple « 5+0 »
+ */
+public record CreateChallengeRequest(ColorChoice color, @NotNull TimeControl timeControl) {
 }

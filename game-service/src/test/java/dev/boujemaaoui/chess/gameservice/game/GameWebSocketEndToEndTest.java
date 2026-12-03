@@ -64,7 +64,7 @@ class GameWebSocketEndToEndTest {
         playerRepository.deleteAll();
         alice = playerRepository.save(new Player("alice", "hash", Role.PLAYER, Instant.now()));
         bob = playerRepository.save(new Player("bob", "hash", Role.PLAYER, Instant.now()));
-        Game game = Game.challenge(alice, Color.WHITE, Instant.now());
+        Game game = Game.challenge(alice, Color.WHITE, TimeControl.BLITZ_5_0, Instant.now());
         game.start(bob, Instant.now());
         gameId = gameRepository.save(game).getId();
     }

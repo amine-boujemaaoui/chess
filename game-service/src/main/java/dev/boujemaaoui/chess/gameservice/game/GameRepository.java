@@ -1,5 +1,7 @@
 package dev.boujemaaoui.chess.gameservice.game;
 
+import java.time.Instant;
+import java.util.List;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
@@ -19,4 +21,12 @@ public interface GameRepository extends JpaRepository<Game, Long> {
               and (g.white.id = :playerId or g.black.id = :playerId)
             """)
     Page<Game> findHistory(long playerId, Pageable pageable);
+
+    /** Parties en cours dont le joueur qui a le trait a épuisé son temps. */
+    @Query("""
+            select g.id from Game g
+            where g.state = dev.boujemaaoui.chess.gameservice.game.GameState.IN_PROGRESS
+              and g.clockDeadline <= :now
+            """)
+    List<Long> findIdsWithExpiredClock(Instant now);
 }

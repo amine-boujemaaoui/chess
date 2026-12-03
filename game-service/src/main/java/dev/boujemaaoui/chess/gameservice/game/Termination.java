@@ -10,7 +10,8 @@ public enum Termination {
     FIFTY_MOVE_RULE,
     THREEFOLD_REPETITION,
     RESIGNATION,
-    DRAW_AGREEMENT;
+    DRAW_AGREEMENT,
+    TIMEOUT;
 
     /** Fin de partie prévue par les règles, détectée par le moteur. */
     public static Termination from(GameStatus status) {
