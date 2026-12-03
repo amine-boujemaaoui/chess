@@ -1,9 +1,14 @@
 package dev.boujemaaoui.chess.gameservice.rating;
 
+import dev.boujemaaoui.chess.gameservice.common.PageResponse;
 import dev.boujemaaoui.chess.gameservice.game.Game;
 import dev.boujemaaoui.chess.gameservice.player.Player;
 import dev.boujemaaoui.chess.gameservice.player.PlayerRepository;
 import java.util.List;
+import java.util.stream.IntStream;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -41,6 +46,19 @@ public class RatingService {
         white.applyRatingChange(whiteChange);
         black.applyRatingChange(blackChange);
         game.recordRatingChanges(whiteChange, blackChange);
+    }
+
+    /** Joueurs qui ont terminé au moins une partie, du meilleur classement au moins bon. */
+    @Transactional(readOnly = true)
+    public PageResponse<RankingEntry> ranking(int page, int size) {
+        PageRequest request = PageRequest.of(page, size,
+                Sort.by(Sort.Order.desc("rating"), Sort.Order.asc("id")));
+        Page<Player> players = playerRepository.findByGamesPlayedGreaterThan(0, request);
+        List<RankingEntry> entries = IntStream.range(0, players.getNumberOfElements())
+                .mapToObj(index -> RankingEntry.from(request.getOffset() + index + 1, players.getContent().get(index)))
+                .toList();
+        return new PageResponse<>(entries, players.getNumber(), players.getSize(),
+                players.getTotalElements(), players.getTotalPages());
     }
 
     private static Player find(List<Player> players, long id) {

@@ -90,7 +90,8 @@ class GameIntegrationTest {
     }
 
     @Test
-    void finishedGameUpdatesRatings() {
+    void finishedGameUpdatesRatingsAndRanking() {
+        playerRepository.save(new Player("carol", "hash", Role.PLAYER, Instant.now()));
         long gameId = startedGame();
         move(alice, gameId, "e2e4");
         post(bob, "/api/games/" + gameId + "/resign", null);
@@ -98,6 +99,11 @@ class GameIntegrationTest {
         assertThat(get(alice, "/api/games/" + gameId)).bodyJson().extractingPath("$.whiteRatingChange").isEqualTo(20);
         assertThat(get(alice, "/api/games/" + gameId)).bodyJson().extractingPath("$.blackRatingChange").isEqualTo(-20);
         assertThat(get(alice, "/api/players/me")).bodyJson().extractingPath("$.rating").isEqualTo(1520);
+
+        MvcTestResult ranking = get(alice, "/api/players/ranking");
+        assertThat(ranking).bodyJson().extractingPath("$.content[*].username").asArray().containsExactly("alice", "bob");
+        assertThat(ranking).bodyJson().extractingPath("$.content[*].rank").asArray().containsExactly(1, 2);
+        assertThat(ranking).bodyJson().extractingPath("$.content[*].rating").asArray().containsExactly(1520, 1480);
     }
 
     @Test
