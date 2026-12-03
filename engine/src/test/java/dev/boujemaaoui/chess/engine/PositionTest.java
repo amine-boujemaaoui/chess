@@ -36,6 +36,21 @@ class PositionTest {
         assertThat(Fen.format(Fen.parse(fen).play(Move.fromUci(uci)))).isEqualTo(expectedFen);
     }
 
+    @ParameterizedTest(name = "{0} : {1} -> {2}")
+    @CsvSource(delimiter = ';', textBlock = """
+        4k3/8/8/8/8/8/8/4K3 w - - 0 1;    WHITE; false
+        4k3/8/8/8/8/8/8/3NK3 w - - 0 1;   WHITE; false
+        4k3/8/8/8/8/8/8/3BK3 w - - 0 1;   WHITE; false
+        4k3/4p3/8/8/8/8/8/3NK3 w - - 0 1; WHITE; true
+        4k3/8/8/8/8/8/8/2NNK3 w - - 0 1;  WHITE; true
+        4k3/8/8/8/8/8/4P3/4K3 w - - 0 1;  WHITE; true
+        4k3/8/8/8/8/8/8/3RK3 w - - 0 1;   WHITE; true
+        4k3/8/8/8/8/8/8/3RK3 w - - 0 1;   BLACK; false
+        """)
+    void knowsWhetherASideCanStillCheckmate(String fen, Color color, boolean expected) {
+        assertThat(Fen.parse(fen).hasMatingMaterial(color)).isEqualTo(expected);
+    }
+
     @Test
     void leavesOriginalPositionUnchanged() {
         Position position = Fen.parse(Fen.STARTING_POSITION);
