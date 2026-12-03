@@ -54,7 +54,7 @@ docker compose -f infra/docker-compose.yml up -d
 |---|---|---|
 | `POST /api/auth/register` | public | crée un compte joueur (`username`, `password`) et renvoie un jeton |
 | `POST /api/auth/login` | public | renvoie un jeton |
-| `GET /api/players/me` | jeton | profil du joueur connecté |
+| `GET /api/players/me` | jeton | profil du joueur connecté, avec son classement |
 
 Les routes protégées attendent l'en-tête `Authorization: Bearer <jeton>`. Le jeton est un JWT signé (HS256) avec `JWT_SECRET`, valable 24 heures. Les mots de passe sont hachés avec BCrypt. Les rôles sont `PLAYER`, attribué à l'inscription, et `ADMIN`, qui donne accès aux routes `/api/admin/**`.
 
@@ -94,6 +94,20 @@ Cadences proposées : `3+2`, `5+0`, `10+0` et `15+10` (minutes par joueur + seco
 Le temps est calculé par le serveur, jamais par le client. La pendule des blancs démarre quand l'adversaire rejoint le défi. À chaque coup, le serveur retire au joueur le temps écoulé depuis le début de son tour, puis ajoute l'incrément. Chaque réponse donne le temps restant des deux joueurs à l'instant présent (`whiteTimeMs`, `blackTimeMs`).
 
 La perte au temps est détectée par le serveur, même si le joueur fautif est déconnecté : une tâche planifiée vérifie chaque seconde les heures limites enregistrées en base. Un coup arrivé après l'heure limite est refusé (`409`), et la perte au temps est enregistrée. Si l'adversaire n'a plus de quoi mater (roi seul, ou roi et une pièce mineure face à un roi seul), la partie est nulle.
+
+## Classement
+
+Chaque joueur a un classement Elo, qui part de 1500. À la fin de chaque partie, quelle qu'en soit la raison (mat, pat, nulle, abandon ou perte au temps), les deux classements sont mis à jour dans la même transaction que le résultat :
+
+- score attendu : `E = 1 / (1 + 10^((Rb − Ra) / 400))` ;
+- variation : `K × (score − E)`, arrondie, où le score vaut 1, 0,5 ou 0 ;
+- `K` vaut 40 pendant les 30 premières parties d'un joueur, puis 20.
+
+Chaque partie garde la variation de classement de ses deux joueurs (`whiteRatingChange`, `blackRatingChange`). Les joueurs sont verrouillés en base pendant le calcul : deux parties d'un même joueur qui se terminent en même temps ne font perdre aucune mise à jour.
+
+| Route | Rôle |
+|---|---|
+| `GET /api/players/ranking` | classement des joueurs qui ont terminé au moins une partie, du meilleur au moins bon, paginé |
 
 ## Temps réel
 
