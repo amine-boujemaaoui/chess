@@ -7,6 +7,7 @@ import dev.boujemaaoui.chess.engine.IllegalMoveException;
 import dev.boujemaaoui.chess.engine.Move;
 import dev.boujemaaoui.chess.engine.Position;
 import dev.boujemaaoui.chess.engine.San;
+import dev.boujemaaoui.chess.gameservice.common.PageResponse;
 import dev.boujemaaoui.chess.gameservice.player.Player;
 import dev.boujemaaoui.chess.gameservice.player.PlayerNotFoundException;
 import dev.boujemaaoui.chess.gameservice.player.PlayerRepository;
