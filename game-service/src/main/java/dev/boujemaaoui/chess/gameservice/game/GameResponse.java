@@ -27,6 +27,8 @@ public record GameResponse(
         Color drawOfferedBy,
         GameResult result,
         Termination termination,
+        Integer whiteRatingChange,
+        Integer blackRatingChange,
         Instant createdAt,
         Instant startedAt,
         Instant finishedAt) {
@@ -49,6 +51,8 @@ public record GameResponse(
                 game.getDrawOfferedBy(),
                 game.getResult(),
                 game.getTermination(),
+                game.getWhiteRatingChange(),
+                game.getBlackRatingChange(),
                 game.getCreatedAt(),
                 game.getStartedAt(),
                 game.getFinishedAt());

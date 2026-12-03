@@ -1,4 +1,4 @@
-package dev.boujemaaoui.chess.gameservice.game;
+package dev.boujemaaoui.chess.gameservice.common;
 
 import java.util.List;
 import java.util.function.Function;

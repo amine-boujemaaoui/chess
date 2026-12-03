@@ -14,6 +14,8 @@ import java.time.Instant;
 @Table(name = "player")
 public class Player {
 
+    public static final int INITIAL_RATING = 1500;
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -30,6 +32,12 @@ public class Player {
 
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
+
+    @Column(nullable = false)
+    private int rating = INITIAL_RATING;
+
+    @Column(name = "games_played", nullable = false)
+    private int gamesPlayed;
 
     protected Player() {
     }
@@ -59,5 +67,20 @@ public class Player {
 
     public Instant getCreatedAt() {
         return createdAt;
+    }
+
+    public int getRating() {
+        return rating;
+    }
+
+    /** Parties terminées, qui ont compté pour le classement. */
+    public int getGamesPlayed() {
+        return gamesPlayed;
+    }
+
+    /** Enregistre le résultat d'une partie terminée. */
+    public void applyRatingChange(int change) {
+        rating += change;
+        gamesPlayed++;
     }
 }

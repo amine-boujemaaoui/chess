@@ -1,5 +1,6 @@
 package dev.boujemaaoui.chess.gameservice.game;
 
+import dev.boujemaaoui.chess.gameservice.common.PageResponse;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
