@@ -2,6 +2,7 @@ package dev.boujemaaoui.chess.engine;
 
 import java.util.Collections;
 import java.util.EnumMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -78,6 +79,28 @@ public final class Position {
                 doubleAdvance ? Square.of(from.file(), (from.rank() + to.rank()) / 2) : null,
                 isPawn || captured != null ? 0 : halfmoveClock + 1,
                 sideToMove == Color.BLACK ? fullmoveNumber + 1 : fullmoveNumber);
+    }
+
+    /**
+     * Indique si ce camp peut encore mater, même avec l'aide de l'adversaire. Il ne le peut pas avec
+     * son roi seul, ni avec un roi et une seule pièce mineure face à un roi seul. Sert à décider
+     * entre défaite et nulle quand l'adversaire tombe au temps.
+     */
+    public boolean hasMatingMaterial(Color color) {
+        List<PieceType> ownPieces = nonKingPieces(color);
+        if (ownPieces.isEmpty()) {
+            return false;
+        }
+        boolean singleMinorPiece = ownPieces.size() == 1
+                && (ownPieces.getFirst() == PieceType.KNIGHT || ownPieces.getFirst() == PieceType.BISHOP);
+        return !(singleMinorPiece && nonKingPieces(color.opposite()).isEmpty());
+    }
+
+    private List<PieceType> nonKingPieces(Color color) {
+        return pieces.values().stream()
+                .filter(piece -> piece.color() == color && piece.type() != PieceType.KING)
+                .map(Piece::type)
+                .toList();
     }
 
     public Optional<Piece> pieceAt(Square square) {

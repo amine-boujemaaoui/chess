@@ -11,6 +11,7 @@ import dev.boujemaaoui.chess.gameservice.player.Player;
 import dev.boujemaaoui.chess.gameservice.player.PlayerRepository;
 import dev.boujemaaoui.chess.gameservice.player.Role;
 import java.io.UnsupportedEncodingException;
+import java.time.Duration;
 import java.time.Instant;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -61,7 +62,7 @@ class GameIntegrationTest {
 
     @Test
     void playsAGameFromChallengeToCheckmate() {
-        MvcTestResult challenge = post(alice, "/api/games", "{\"color\": \"WHITE\"}");
+        MvcTestResult challenge = post(alice, "/api/games", "{\"color\": \"WHITE\", \"timeControl\": \"5+0\"}");
         assertThat(challenge).hasStatus(HttpStatus.CREATED);
         long gameId = ((Number) JsonPath.read(body(challenge), "$.id")).longValue();
 
@@ -98,6 +99,40 @@ class GameIntegrationTest {
     }
 
     @Test
+    void challengeRequiresAKnownTimeControl() {
+        assertThat(post(alice, "/api/games", "{\"color\": \"WHITE\"}")).hasStatus(HttpStatus.BAD_REQUEST);
+        assertThat(post(alice, "/api/games", "{\"timeControl\": \"1+0\"}")).hasStatus(HttpStatus.BAD_REQUEST);
+        assertThat(post(alice, "/api/games", "{\"timeControl\": \"15+10\"}"))
+                .hasStatus(HttpStatus.CREATED)
+                .bodyJson().extractingPath("$.whiteTimeMs").isEqualTo(900_000);
+    }
+
+    @Test
+    void lateMoveIsRefusedButTheLossOnTimeIsRecorded() {
+        long gameId = expiredGame();
+
+        assertThat(move(alice, gameId, "e2e4")).hasStatus(HttpStatus.CONFLICT);
+
+        assertThat(get(alice, "/api/games/" + gameId)).bodyJson().extractingPath("$.termination").isEqualTo("TIMEOUT");
+    }
+
+    @Test
+    void serverDetectsTheLossOnTimeOfAnAbsentPlayer() throws InterruptedException {
+        long gameId = expiredGame();
+
+        // Aucune requête sur la partie : seule la surveillance des pendules peut la terminer.
+        GameState state = GameState.IN_PROGRESS;
+        for (int attempt = 0; attempt < 50 && state != GameState.FINISHED; attempt++) {
+            Thread.sleep(100);
+            state = gameRepository.findById(gameId).orElseThrow().getState();
+        }
+
+        assertThat(state).isEqualTo(GameState.FINISHED);
+        assertThat(get(alice, "/api/games/" + gameId))
+                .bodyJson().extractingPath("$.result").isEqualTo("BLACK_WINS");
+    }
+
+    @Test
     void unknownGameAndPlayerReturnNotFound() {
         assertThat(get(alice, "/api/games/999999")).hasStatus(HttpStatus.NOT_FOUND).hasContentType(MediaType.APPLICATION_PROBLEM_JSON);
         assertThat(get(alice, "/api/players/999999/games")).hasStatus(HttpStatus.NOT_FOUND);
@@ -116,10 +151,10 @@ class GameIntegrationTest {
     @Test
     void concurrentUpdatesOfTheSameGameAreNotBothAccepted() {
         Player carol = playerRepository.save(new Player("carol", "hash", Role.PLAYER, Instant.now()));
-        long gameId = gameRepository.save(Game.challenge(alice, Color.WHITE, Instant.now())).getId();
+        long gameId = gameRepository.save(Game.challenge(alice, Color.WHITE, TimeControl.BLITZ_5_0, Instant.now())).getId();
         // Deux requêtes lisent la même version de la partie, puis l'enregistrent l'une après l'autre.
-        Game readByBob = transactionTemplate.execute(status -> gameRepository.findById(gameId).orElseThrow());
-        Game readByCarol = transactionTemplate.execute(status -> gameRepository.findById(gameId).orElseThrow());
+        Game readByBob = readDetached(gameId);
+        Game readByCarol = readDetached(gameId);
 
         readByBob.start(bob, Instant.now());
         gameRepository.save(readByBob);
@@ -130,8 +165,25 @@ class GameIntegrationTest {
         assertThat(get(alice, "/api/games/" + gameId)).bodyJson().extractingPath("$.black.username").isEqualTo("bob");
     }
 
+    /** Lit la partie dans sa propre transaction, coups compris, comme le ferait une requête. */
+    private Game readDetached(long gameId) {
+        return transactionTemplate.execute(status -> {
+            Game game = gameRepository.findById(gameId).orElseThrow();
+            game.getMoves().size();
+            return game;
+        });
+    }
+
+    /** Partie en 5+0 commencée il y a dix minutes, sans aucun coup : les blancs ont dépassé leur temps. */
+    private long expiredGame() {
+        Instant tenMinutesAgo = Instant.now().minus(Duration.ofMinutes(10));
+        Game game = Game.challenge(alice, Color.WHITE, TimeControl.BLITZ_5_0, tenMinutesAgo);
+        game.start(bob, tenMinutesAgo);
+        return gameRepository.save(game).getId();
+    }
+
     private long startedGame() {
-        Game game = Game.challenge(alice, Color.WHITE, Instant.now());
+        Game game = Game.challenge(alice, Color.WHITE, TimeControl.BLITZ_5_0, Instant.now());
         game.start(bob, Instant.now());
         return gameRepository.save(game).getId();
     }

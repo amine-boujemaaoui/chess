@@ -64,10 +64,10 @@ Dans Swagger UI, le bouton « Authorize » permet de coller un jeton pour essaye
 
 | Route | Rôle |
 |---|---|
-| `POST /api/games` | lance un défi ; corps facultatif `{"color": "WHITE"}`, `BLACK` ou `RANDOM` (par défaut) |
+| `POST /api/games` | lance un défi : `{"timeControl": "5+0", "color": "WHITE"}` ; couleur `WHITE`, `BLACK` ou `RANDOM` (par défaut) |
 | `GET /api/games/open` | défis en attente d'un adversaire, du plus ancien au plus récent |
 | `POST /api/games/{id}/join` | accepte un défi : la partie commence |
-| `GET /api/games/{id}` | état de la partie : joueurs, position FEN, trait, coups en UCI et SAN, résultat |
+| `GET /api/games/{id}` | état de la partie : joueurs, position FEN, trait, temps restants, coups en UCI et SAN, résultat |
 | `POST /api/games/{id}/moves` | joue un coup : `{"uci": "e2e4"}` |
 | `POST /api/games/{id}/resign` | abandonne : l'adversaire gagne |
 | `POST /api/games/{id}/draw/offer` | propose la nulle ; si l'adversaire l'avait déjà proposée, la nulle est conclue |
@@ -86,6 +86,14 @@ Le serveur fait foi : chaque coup est validé par le moteur avant d'être enregi
 | partie ou joueur introuvable | 404 |
 | pas son tour, partie pas commencée ou terminée, défi déjà accepté, modification simultanée | 409 |
 | coup illégal dans la position | 422 |
+
+## Pendules
+
+Cadences proposées : `3+2`, `5+0`, `10+0` et `15+10` (minutes par joueur + secondes ajoutées après chaque coup).
+
+Le temps est calculé par le serveur, jamais par le client. La pendule des blancs démarre quand l'adversaire rejoint le défi. À chaque coup, le serveur retire au joueur le temps écoulé depuis le début de son tour, puis ajoute l'incrément. Chaque réponse donne le temps restant des deux joueurs à l'instant présent (`whiteTimeMs`, `blackTimeMs`).
+
+La perte au temps est détectée par le serveur, même si le joueur fautif est déconnecté : une tâche planifiée vérifie chaque seconde les heures limites enregistrées en base. Un coup arrivé après l'heure limite est refusé (`409`), et la perte au temps est enregistrée. Si l'adversaire n'a plus de quoi mater (roi seul, ou roi et une pièce mineure face à un roi seul), la partie est nulle.
 
 ## Temps réel
 

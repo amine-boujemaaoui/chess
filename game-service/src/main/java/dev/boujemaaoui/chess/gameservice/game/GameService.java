@@ -10,6 +10,7 @@ import dev.boujemaaoui.chess.engine.San;
 import dev.boujemaaoui.chess.gameservice.player.Player;
 import dev.boujemaaoui.chess.gameservice.player.PlayerNotFoundException;
 import dev.boujemaaoui.chess.gameservice.player.PlayerRepository;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.concurrent.ThreadLocalRandom;
 import org.springframework.context.ApplicationEventPublisher;
@@ -25,19 +26,22 @@ public class GameService {
     private final GameRepository gameRepository;
     private final PlayerRepository playerRepository;
     private final ApplicationEventPublisher eventPublisher;
+    private final Clock clock;
 
-    public GameService(
-            GameRepository gameRepository, PlayerRepository playerRepository, ApplicationEventPublisher eventPublisher) {
+    public GameService(GameRepository gameRepository, PlayerRepository playerRepository,
+            ApplicationEventPublisher eventPublisher, Clock clock) {
         this.gameRepository = gameRepository;
         this.playerRepository = playerRepository;
         this.eventPublisher = eventPublisher;
+        this.clock = clock;
     }
 
     @Transactional
-    public GameResponse createChallenge(long playerId, ColorChoice colorChoice) {
+    public GameResponse createChallenge(long playerId, ColorChoice colorChoice, TimeControl timeControl) {
         Player creator = findPlayer(playerId);
-        Game game = gameRepository.save(Game.challenge(creator, resolve(colorChoice), Instant.now()));
-        return GameResponse.from(game);
+        Instant now = clock.instant();
+        Game game = gameRepository.save(Game.challenge(creator, resolve(colorChoice), timeControl, now));
+        return GameResponse.from(game, now);
     }
 
     /** Défis en attente d'un adversaire, du plus ancien au plus récent. */
@@ -56,13 +60,14 @@ public class GameService {
         if (game.isParticipant(playerId)) {
             throw new GameConflictException("Impossible d'accepter son propre défi.");
         }
-        game.start(findPlayer(playerId), Instant.now());
-        return published(game);
+        Instant now = clock.instant();
+        game.start(findPlayer(playerId), now);
+        return published(game, now);
     }
 
     @Transactional(readOnly = true)
     public GameResponse getGame(long gameId) {
-        return GameResponse.from(findGame(gameId));
+        return GameResponse.from(findGame(gameId), clock.instant());
     }
 
     /**
@@ -70,9 +75,10 @@ public class GameService {
      * La partie est rejouée depuis ses coups enregistrés, ce qui donne au moteur tout l'historique
      * nécessaire à la triple répétition.
      */
-    @Transactional
+    @Transactional(noRollbackFor = TimeExpiredException.class)
     public GameResponse playMove(long gameId, long playerId, String uci) {
-        Game game = findGameInProgress(gameId, playerId);
+        Instant now = clock.instant();
+        Game game = findGameInProgress(gameId, playerId, now);
         var chessGame = replay(game);
         Position before = chessGame.position();
         if (game.playerOf(before.sideToMove()).getId() != playerId) {
@@ -86,50 +92,66 @@ public class GameService {
         } catch (IllegalMoveException e) {
             throw new IllegalMoveRejectedException(uci);
         }
-        Instant now = Instant.now();
         game.recordMove(new GameMove(uci, San.format(before, move), now), Fen.format(chessGame.position()));
         if (chessGame.status().isOver()) {
             game.finish(chessGame.result(), Termination.from(chessGame.status()), now);
         }
-        return published(game);
+        return published(game, now);
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = TimeExpiredException.class)
     public GameResponse resign(long gameId, long playerId) {
-        Game game = findGameInProgress(gameId, playerId);
+        Instant now = clock.instant();
+        Game game = findGameInProgress(gameId, playerId, now);
         GameResult result = game.colorOf(playerId) == Color.WHITE ? GameResult.BLACK_WINS : GameResult.WHITE_WINS;
-        game.finish(result, Termination.RESIGNATION, Instant.now());
-        return published(game);
+        game.finish(result, Termination.RESIGNATION, now);
+        return published(game, now);
     }
 
     /** Propose la nulle ; si l'adversaire l'avait déjà proposée, la nulle est conclue. */
-    @Transactional
+    @Transactional(noRollbackFor = TimeExpiredException.class)
     public GameResponse offerDraw(long gameId, long playerId) {
-        Game game = findGameInProgress(gameId, playerId);
+        Instant now = clock.instant();
+        Game game = findGameInProgress(gameId, playerId, now);
         Color color = game.colorOf(playerId);
         if (game.getDrawOfferedBy() == color) {
             throw new GameConflictException("Vous avez déjà proposé la nulle.");
         }
         if (game.getDrawOfferedBy() == color.opposite()) {
-            game.finish(GameResult.DRAW, Termination.DRAW_AGREEMENT, Instant.now());
+            game.finish(GameResult.DRAW, Termination.DRAW_AGREEMENT, now);
         } else {
             game.offerDraw(color);
         }
-        return published(game);
+        return published(game, now);
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = TimeExpiredException.class)
     public GameResponse acceptDraw(long gameId, long playerId) {
-        Game game = findGameWithDrawOfferFromOpponent(gameId, playerId);
-        game.finish(GameResult.DRAW, Termination.DRAW_AGREEMENT, Instant.now());
-        return published(game);
+        Instant now = clock.instant();
+        Game game = findGameWithDrawOfferFromOpponent(gameId, playerId, now);
+        game.finish(GameResult.DRAW, Termination.DRAW_AGREEMENT, now);
+        return published(game, now);
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = TimeExpiredException.class)
     public GameResponse declineDraw(long gameId, long playerId) {
-        Game game = findGameWithDrawOfferFromOpponent(gameId, playerId);
+        Instant now = clock.instant();
+        Game game = findGameWithDrawOfferFromOpponent(gameId, playerId, now);
         game.declineDraw();
-        return published(game);
+        return published(game, now);
+    }
+
+    /**
+     * Termine la partie si le joueur qui a le trait a épuisé son temps, même s'il ne joue plus ou
+     * s'est déconnecté. Appelée par {@link ClockWatcher}.
+     */
+    @Transactional
+    public void timeOut(long gameId) {
+        Instant now = clock.instant();
+        Game game = findGame(gameId);
+        if (game.isFlagFallen(now)) {
+            finishOnTime(game, now);
+        }
     }
 
     /** Parties commencées ou terminées d'un joueur, de la plus récente à la plus ancienne. */
@@ -140,8 +162,18 @@ public class GameService {
         return PageResponse.from(gameRepository.findHistory(playerId, request), GameSummary::from);
     }
 
-    private GameResponse published(Game game) {
-        GameResponse response = GameResponse.from(game);
+    /** Perte au temps, ou nulle si l'adversaire n'a plus de quoi mater. */
+    private void finishOnTime(Game game, Instant now) {
+        Color loser = game.sideToMove();
+        boolean opponentCanWin = Fen.parse(game.getFen()).hasMatingMaterial(loser.opposite());
+        GameResult result = !opponentCanWin ? GameResult.DRAW
+                : loser == Color.WHITE ? GameResult.BLACK_WINS : GameResult.WHITE_WINS;
+        game.finish(result, Termination.TIMEOUT, now);
+        published(game, now);
+    }
+
+    private GameResponse published(Game game, Instant now) {
+        GameResponse response = GameResponse.from(game, now);
         eventPublisher.publishEvent(new GameUpdatedEvent(response));
         return response;
     }
@@ -160,7 +192,8 @@ public class GameService {
         };
     }
 
-    private Game findGameInProgress(long gameId, long playerId) {
+    /** Partie en cours d'un participant ; si le temps est écoulé, la perte au temps est enregistrée et l'action refusée. */
+    private Game findGameInProgress(long gameId, long playerId, Instant now) {
         Game game = findGame(gameId);
         if (!game.isParticipant(playerId)) {
             throw new NotAParticipantException();
@@ -170,11 +203,15 @@ public class GameService {
                     ? "La partie n'a pas encore commencé."
                     : "La partie est terminée.");
         }
+        if (game.isFlagFallen(now)) {
+            finishOnTime(game, now);
+            throw new TimeExpiredException();
+        }
         return game;
     }
 
-    private Game findGameWithDrawOfferFromOpponent(long gameId, long playerId) {
-        Game game = findGameInProgress(gameId, playerId);
+    private Game findGameWithDrawOfferFromOpponent(long gameId, long playerId, Instant now) {
+        Game game = findGameInProgress(gameId, playerId, now);
         if (game.getDrawOfferedBy() != game.colorOf(playerId).opposite()) {
             throw new GameConflictException("Votre adversaire ne propose pas la nulle.");
         }

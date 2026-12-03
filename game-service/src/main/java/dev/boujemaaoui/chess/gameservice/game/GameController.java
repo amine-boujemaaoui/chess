@@ -27,9 +27,8 @@ public class GameController {
 
     @PostMapping("/api/games")
     @ResponseStatus(HttpStatus.CREATED)
-    public GameResponse createChallenge(
-            @AuthenticationPrincipal Jwt jwt, @RequestBody(required = false) CreateChallengeRequest request) {
-        return gameService.createChallenge(playerId(jwt), request == null ? null : request.color());
+    public GameResponse createChallenge(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody CreateChallengeRequest request) {
+        return gameService.createChallenge(playerId(jwt), request.color(), request.timeControl());
     }
 
     @GetMapping("/api/games/open")

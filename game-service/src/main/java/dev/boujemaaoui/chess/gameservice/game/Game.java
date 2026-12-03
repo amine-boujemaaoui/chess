@@ -19,6 +19,7 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OrderColumn;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -27,6 +28,9 @@ import java.util.List;
 /**
  * Partie entre deux joueurs. Elle naît comme un défi lancé par un joueur ({@link GameState#WAITING}),
  * commence quand un adversaire le rejoint, et se termine selon les règles appliquées par le moteur.
+ *
+ * <p>La pendule est tenue par le serveur : seul le temps du joueur qui a le trait s'écoule, depuis
+ * {@code turnStartedAt}. Le temps restant stocké n'est mis à jour qu'à chaque changement de tour.
  */
 @Entity
 @Table(name = "game")
@@ -64,6 +68,22 @@ public class Game {
     @Column(name = "draw_offered_by", length = 5)
     private Color drawOfferedBy;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "time_control", nullable = false, length = 12)
+    private TimeControl timeControl;
+
+    @Column(name = "white_time_ms", nullable = false)
+    private long whiteTimeMs;
+
+    @Column(name = "black_time_ms", nullable = false)
+    private long blackTimeMs;
+
+    @Column(name = "turn_started_at")
+    private Instant turnStartedAt;
+
+    @Column(name = "clock_deadline")
+    private Instant clockDeadline;
+
     @ElementCollection
     @CollectionTable(name = "game_move", joinColumns = @JoinColumn(name = "game_id"))
     @OrderColumn(name = "move_index")
@@ -84,7 +104,7 @@ public class Game {
     protected Game() {
     }
 
-    public static Game challenge(Player creator, Color creatorColor, Instant now) {
+    public static Game challenge(Player creator, Color creatorColor, TimeControl timeControl, Instant now) {
         Game game = new Game();
         if (creatorColor == Color.WHITE) {
             game.white = creator;
@@ -93,11 +113,14 @@ public class Game {
         }
         game.state = GameState.WAITING;
         game.fen = Fen.STARTING_POSITION;
+        game.timeControl = timeControl;
+        game.whiteTimeMs = timeControl.initialTime().toMillis();
+        game.blackTimeMs = timeControl.initialTime().toMillis();
         game.createdAt = now;
         return game;
     }
 
-    /** L'adversaire prend la couleur restante et la partie commence. */
+    /** L'adversaire prend la couleur restante et la partie commence : la pendule des blancs démarre. */
     void start(Player opponent, Instant now) {
         if (white == null) {
             white = opponent;
@@ -106,13 +129,22 @@ public class Game {
         }
         state = GameState.IN_PROGRESS;
         startedAt = now;
+        startTurn(now);
     }
 
-    /** Un coup fait tomber la proposition de nulle en cours. */
+    /**
+     * Enregistre un coup joué à {@code move.playedAt()} : le temps écoulé est retiré au joueur,
+     * l'incrément lui est ajouté, puis la pendule de l'adversaire démarre. Un coup fait aussi
+     * tomber la proposition de nulle en cours.
+     */
     void recordMove(GameMove move, String newFen) {
+        Instant now = move.playedAt();
+        Color mover = sideToMove();
+        setStoredTime(mover, remainingMs(mover, now) + timeControl.increment().toMillis());
         moves.add(move);
         fen = newFen;
         drawOfferedBy = null;
+        startTurn(now);
     }
 
     void offerDraw(Color by) {
@@ -123,12 +155,49 @@ public class Game {
         drawOfferedBy = null;
     }
 
+    /** Arrête les pendules en gardant le temps restant de chacun. */
     void finish(GameResult result, Termination termination, Instant now) {
+        if (state == GameState.IN_PROGRESS) {
+            setStoredTime(sideToMove(), remainingMs(sideToMove(), now));
+        }
+        clockDeadline = null;
         this.result = result;
         this.termination = termination;
         state = GameState.FINISHED;
         finishedAt = now;
         drawOfferedBy = null;
+    }
+
+    /** La partie part toujours de la position initiale : les blancs ont le trait après un nombre pair de coups. */
+    Color sideToMove() {
+        return moves.size() % 2 == 0 ? Color.WHITE : Color.BLACK;
+    }
+
+    /** Temps restant d'un joueur à l'instant donné ; seule la pendule du joueur qui a le trait tourne. */
+    long remainingMs(Color color, Instant now) {
+        long stored = color == Color.WHITE ? whiteTimeMs : blackTimeMs;
+        if (state != GameState.IN_PROGRESS || color != sideToMove()) {
+            return stored;
+        }
+        return Math.max(0, stored - Duration.between(turnStartedAt, now).toMillis());
+    }
+
+    /** Le joueur qui a le trait a épuisé son temps. */
+    boolean isFlagFallen(Instant now) {
+        return state == GameState.IN_PROGRESS && !now.isBefore(clockDeadline);
+    }
+
+    private void startTurn(Instant now) {
+        turnStartedAt = now;
+        clockDeadline = now.plusMillis(remainingMs(sideToMove(), now));
+    }
+
+    private void setStoredTime(Color color, long timeMs) {
+        if (color == Color.WHITE) {
+            whiteTimeMs = timeMs;
+        } else {
+            blackTimeMs = timeMs;
+        }
     }
 
     /** Joueur qui a lancé le défi, seul présent tant que personne ne l'a rejoint. */
@@ -184,6 +253,10 @@ public class Game {
 
     public Color getDrawOfferedBy() {
         return drawOfferedBy;
+    }
+
+    public TimeControl getTimeControl() {
+        return timeControl;
     }
 
     public List<GameMove> getMoves() {

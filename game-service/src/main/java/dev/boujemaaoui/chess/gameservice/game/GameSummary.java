@@ -10,12 +10,13 @@ public record GameSummary(
         PlayerSummary white,
         PlayerSummary black,
         GameState state,
+        TimeControl timeControl,
         GameResult result,
         Termination termination,
         Instant createdAt) {
 
     public static GameSummary from(Game game) {
         return new GameSummary(game.getId(), PlayerSummary.from(game.getWhite()), PlayerSummary.from(game.getBlack()),
-                game.getState(), game.getResult(), game.getTermination(), game.getCreatedAt());
+                game.getState(), game.getTimeControl(), game.getResult(), game.getTermination(), game.getCreatedAt());
     }
 }
