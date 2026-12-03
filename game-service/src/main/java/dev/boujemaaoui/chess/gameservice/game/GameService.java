@@ -11,6 +11,7 @@ import dev.boujemaaoui.chess.gameservice.common.PageResponse;
 import dev.boujemaaoui.chess.gameservice.player.Player;
 import dev.boujemaaoui.chess.gameservice.player.PlayerNotFoundException;
 import dev.boujemaaoui.chess.gameservice.player.PlayerRepository;
+import dev.boujemaaoui.chess.gameservice.rating.RatingService;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.concurrent.ThreadLocalRandom;
@@ -26,13 +27,15 @@ public class GameService {
 
     private final GameRepository gameRepository;
     private final PlayerRepository playerRepository;
+    private final RatingService ratingService;
     private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
 
-    public GameService(GameRepository gameRepository, PlayerRepository playerRepository,
+    public GameService(GameRepository gameRepository, PlayerRepository playerRepository, RatingService ratingService,
             ApplicationEventPublisher eventPublisher, Clock clock) {
         this.gameRepository = gameRepository;
         this.playerRepository = playerRepository;
+        this.ratingService = ratingService;
         this.eventPublisher = eventPublisher;
         this.clock = clock;
     }
@@ -95,7 +98,7 @@ public class GameService {
         }
         game.recordMove(new GameMove(uci, San.format(before, move), now), Fen.format(chessGame.position()));
         if (chessGame.status().isOver()) {
-            game.finish(chessGame.result(), Termination.from(chessGame.status()), now);
+            finish(game, chessGame.result(), Termination.from(chessGame.status()), now);
         }
         return published(game, now);
     }
@@ -105,7 +108,7 @@ public class GameService {
         Instant now = clock.instant();
         Game game = findGameInProgress(gameId, playerId, now);
         GameResult result = game.colorOf(playerId) == Color.WHITE ? GameResult.BLACK_WINS : GameResult.WHITE_WINS;
-        game.finish(result, Termination.RESIGNATION, now);
+        finish(game, result, Termination.RESIGNATION, now);
         return published(game, now);
     }
 
@@ -119,7 +122,7 @@ public class GameService {
             throw new GameConflictException("Vous avez déjà proposé la nulle.");
         }
         if (game.getDrawOfferedBy() == color.opposite()) {
-            game.finish(GameResult.DRAW, Termination.DRAW_AGREEMENT, now);
+            finish(game, GameResult.DRAW, Termination.DRAW_AGREEMENT, now);
         } else {
             game.offerDraw(color);
         }
@@ -130,7 +133,7 @@ public class GameService {
     public GameResponse acceptDraw(long gameId, long playerId) {
         Instant now = clock.instant();
         Game game = findGameWithDrawOfferFromOpponent(gameId, playerId, now);
-        game.finish(GameResult.DRAW, Termination.DRAW_AGREEMENT, now);
+        finish(game, GameResult.DRAW, Termination.DRAW_AGREEMENT, now);
         return published(game, now);
     }
 
@@ -163,13 +166,19 @@ public class GameService {
         return PageResponse.from(gameRepository.findHistory(playerId, request), GameSummary::from);
     }
 
+    /** Seul point de fin de partie : le classement est mis à jour dans la même transaction que le résultat. */
+    private void finish(Game game, GameResult result, Termination termination, Instant now) {
+        game.finish(result, termination, now);
+        ratingService.applyResult(game);
+    }
+
     /** Perte au temps, ou nulle si l'adversaire n'a plus de quoi mater. */
     private void finishOnTime(Game game, Instant now) {
         Color loser = game.sideToMove();
         boolean opponentCanWin = Fen.parse(game.getFen()).hasMatingMaterial(loser.opposite());
         GameResult result = !opponentCanWin ? GameResult.DRAW
                 : loser == Color.WHITE ? GameResult.BLACK_WINS : GameResult.WHITE_WINS;
-        game.finish(result, Termination.TIMEOUT, now);
+        finish(game, result, Termination.TIMEOUT, now);
         published(game, now);
     }
 

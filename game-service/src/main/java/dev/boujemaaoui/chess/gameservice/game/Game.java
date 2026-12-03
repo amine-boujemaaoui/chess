@@ -98,6 +98,12 @@ public class Game {
     @Column(name = "finished_at")
     private Instant finishedAt;
 
+    @Column(name = "white_rating_change")
+    private Integer whiteRatingChange;
+
+    @Column(name = "black_rating_change")
+    private Integer blackRatingChange;
+
     @Version
     private long version;
 
@@ -166,6 +172,11 @@ public class Game {
         state = GameState.FINISHED;
         finishedAt = now;
         drawOfferedBy = null;
+    }
+
+    public void recordRatingChanges(int whiteChange, int blackChange) {
+        whiteRatingChange = whiteChange;
+        blackRatingChange = blackChange;
     }
 
     /** La partie part toujours de la position initiale : les blancs ont le trait après un nombre pair de coups. */
@@ -257,6 +268,15 @@ public class Game {
 
     public TimeControl getTimeControl() {
         return timeControl;
+    }
+
+    /** Variation du classement des blancs due à cette partie, une fois terminée. */
+    public Integer getWhiteRatingChange() {
+        return whiteRatingChange;
+    }
+
+    public Integer getBlackRatingChange() {
+        return blackRatingChange;
     }
 
     public List<GameMove> getMoves() {

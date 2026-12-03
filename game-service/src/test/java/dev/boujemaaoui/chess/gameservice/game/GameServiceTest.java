@@ -14,6 +14,7 @@ import dev.boujemaaoui.chess.gameservice.MutableClock;
 import dev.boujemaaoui.chess.gameservice.player.Player;
 import dev.boujemaaoui.chess.gameservice.player.PlayerRepository;
 import dev.boujemaaoui.chess.gameservice.player.Role;
+import dev.boujemaaoui.chess.gameservice.rating.RatingService;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
@@ -30,7 +31,9 @@ class GameServiceTest {
     private final PlayerRepository playerRepository = mock(PlayerRepository.class);
     private final ApplicationEventPublisher eventPublisher = mock(ApplicationEventPublisher.class);
     private final MutableClock clock = new MutableClock(Instant.parse("2026-12-01T10:00:00Z"));
-    private final GameService gameService = new GameService(gameRepository, playerRepository, eventPublisher, clock);
+    private final RatingService ratingService = mock(RatingService.class);
+    private final GameService gameService =
+            new GameService(gameRepository, playerRepository, ratingService, eventPublisher, clock);
 
     private final Player alice = player(1, "alice");
     private final Player bob = player(2, "bob");
@@ -143,6 +146,37 @@ class GameServiceTest {
         assertThat(game.moves()).extracting(GameResponse.MoveResponse::san).containsExactly("f3", "e5", "g4", "Qh4#");
         assertThatExceptionOfType(GameConflictException.class)
                 .isThrownBy(() -> gameService.playMove(GAME_ID, alice.getId(), "e1f2"));
+    }
+
+    @Test
+    void everyEndOfGameUpdatesTheRatings() {
+        Game mated = gameInProgress();
+        stubGame(mated);
+        for (String[] move : new String[][] {{"1", "f2f3"}, {"2", "e7e5"}, {"1", "g2g4"}, {"2", "d8h4"}}) {
+            gameService.playMove(GAME_ID, Long.parseLong(move[0]), move[1]);
+        }
+        verify(ratingService).applyResult(mated);
+
+        Game resigned = gameInProgress();
+        stubGame(resigned);
+        gameService.resign(GAME_ID, bob.getId());
+        verify(ratingService).applyResult(resigned);
+
+        Game timedOut = gameInProgress();
+        stubGame(timedOut);
+        clock.advance(Duration.ofMinutes(4));
+        gameService.timeOut(GAME_ID);
+        verify(ratingService).applyResult(timedOut);
+    }
+
+    @Test
+    void movesThatDoNotEndTheGameLeaveRatingsAlone() {
+        stubGame(gameInProgress());
+
+        gameService.playMove(GAME_ID, alice.getId(), "e2e4");
+        gameService.offerDraw(GAME_ID, bob.getId());
+
+        verify(ratingService, never()).applyResult(any());
     }
 
     @Test

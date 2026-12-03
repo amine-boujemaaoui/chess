@@ -90,6 +90,17 @@ class GameIntegrationTest {
     }
 
     @Test
+    void finishedGameUpdatesRatings() {
+        long gameId = startedGame();
+        move(alice, gameId, "e2e4");
+        post(bob, "/api/games/" + gameId + "/resign", null);
+
+        assertThat(get(alice, "/api/games/" + gameId)).bodyJson().extractingPath("$.whiteRatingChange").isEqualTo(20);
+        assertThat(get(alice, "/api/games/" + gameId)).bodyJson().extractingPath("$.blackRatingChange").isEqualTo(-20);
+        assertThat(get(alice, "/api/players/me")).bodyJson().extractingPath("$.rating").isEqualTo(1520);
+    }
+
+    @Test
     void rejectsInvalidMoves() {
         long gameId = startedGame();
 
