@@ -13,6 +13,7 @@ target/
 node_modules/
 dist/
 .angular/
+coverage/
 
 # Environnement
 .env

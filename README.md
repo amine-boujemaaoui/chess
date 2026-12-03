@@ -12,12 +12,14 @@ Plateforme d'échecs multijoueur en temps réel, inspirée de Lichess en version
 |---|---|
 | `engine` | Règles des échecs en Java pur, sans dépendance : coups légaux (roque, prise en passant, promotion), fin de partie (mat, pat, matériel insuffisant, règle des 50 coups, triple répétition), notations FEN, UCI et SAN, export PGN |
 | `game-service` | Application Spring Boot : API REST, authentification JWT, PostgreSQL (migrations Flyway), documentation Swagger, erreurs au format `ProblemDetail` (RFC 9457) |
+| `frontend` | Application Angular : connexion et inscription pour l'instant ; salon, échiquier et classement à venir |
 | `infra` | Docker Compose pour lancer PostgreSQL en local |
 
 ## Prérequis
 
 - Java 21
 - Docker, pour PostgreSQL en local et pour les tests d'intégration (Testcontainers)
+- Node.js 24, pour le front-end
 
 Maven n'a pas besoin d'être installé : le projet fournit le wrapper Maven (`mvnw`).
 
@@ -47,6 +49,19 @@ docker compose -f infra/docker-compose.yml up -d
 
 - état du service : http://localhost:8080/actuator/health
 - documentation de l'API (Swagger UI) : http://localhost:8080/swagger-ui/index.html
+
+## Lancer le front-end en local
+
+Avec `game-service` lancé sur le port 8080 :
+
+```bash
+cd frontend
+npm install
+npm start          # http://localhost:4200
+npx ng test        # tests unitaires (Vitest)
+```
+
+En développement, `ng serve` redirige `/api` et `/ws` vers `http://localhost:8080` (`frontend/proxy.conf.json`) : le navigateur ne parle qu'à une seule origine, sans configuration CORS côté serveur.
 
 ## Authentification
 
